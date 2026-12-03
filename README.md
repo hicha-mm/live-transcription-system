@@ -90,12 +90,23 @@ Les sections suivantes décrivent le lancement manuel hors Docker, utile pour le
 
 ## Prérequis
 
-- Python 3.10 ou supérieur.
-- Google Chrome 116 ou supérieur.
-- Ollama installé pour utiliser les fonctions d'assistance LLM.
-- Un ordinateur avec suffisamment de mémoire pour le modèle Whisper choisi. Le modèle `base` est le choix par défaut ; `tiny` est plus léger/rapide, `small` est généralement plus précis mais plus exigeant.
+### Pour le déploiement Docker recommandé
 
-Le premier démarrage de faster-whisper télécharge le modèle sélectionné depuis Hugging Face. Ce téléchargement initial nécessite Internet. Ensuite, le modèle est mis en cache et l'inférence se fait localement.
+- Docker Engine et le plugin Docker Compose.
+- Google Chrome 116 ou supérieur pour utiliser l'extension.
+- Une connexion Internet au premier lancement pour télécharger les images et les modèles.
+
+Python et Ollama n'ont pas besoin d'être installés sur Ubuntu lorsque tu utilises Docker.
+
+### Pour le lancement manuel (alternative)
+
+- Python 3.10 ou supérieur.
+- Ollama installé pour utiliser les fonctions d'assistance LLM.
+- Google Chrome 116 ou supérieur.
+
+Un ordinateur avec suffisamment de mémoire est nécessaire pour le modèle Whisper choisi. Le modèle `base` est le choix par défaut ; `tiny` est plus léger/rapide, `small` est généralement plus précis mais plus exigeant.
+
+Le premier démarrage de faster-whisper télécharge le modèle sélectionné depuis Hugging Face. Ce téléchargement initial nécessite Internet. Ensuite, le modèle est mis en cache et l'inférence se fait localement. Les modèles Docker sont conservés dans les volumes nommés du projet.
 
 ## 1. Installer et lancer le backend
 
