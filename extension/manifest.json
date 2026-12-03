@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Cours Copilote — Local",
+  "version": "0.1.0",
+  "description": "Transcription locale d'un cours dans Chrome et assistant pédagogique privé.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "tabCapture",
+    "activeTab",
+    "clipboardWrite",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Ouvrir Cours Copilote"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http://127.0.0.1:8000 ws://127.0.0.1:8000"
+  }
+}
