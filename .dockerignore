@@ -1,0 +1,10 @@
+.git
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/.venv-*
+**/venv
+.env
+backend/.env
+results
+models
