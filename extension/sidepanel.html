@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cours Copilote</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand-mark">CC</div>
+      <div class="brand-copy">
+        <h1>Cours Copilote</h1>
+        <p>Ton assistant pédagogique local</p>
+      </div>
+      <span class="local-badge"><span></span> LOCAL</span>
+    </header>
+
+    <section class="capture-card">
+      <div class="card-heading">
+        <div>
+          <p class="eyebrow">SESSION EN COURS</p>
+          <h2>Transcription du cours</h2>
+        </div>
+        <div id="statusDot" class="status-dot"></div>
+      </div>
+      <p class="helper">Capture uniquement l'audio de l'onglet Chrome actif. Le traitement reste sur ton ordinateur.</p>
+      <div class="capture-controls">
+        <button id="startBtn" class="primary-button">▶ Démarrer l'écoute</button>
+        <button id="stopBtn" class="stop-button" disabled>■ Arrêter</button>
+      </div>
+      <p id="statusText" class="status-text" aria-live="polite">En attente du serveur local.</p>
+    </section>
+
+    <section class="transcript-card">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">CE QUI EST DIT</p>
+          <h2>Transcription live</h2>
+        </div>
+        <span id="wordCount" class="count-pill">0 mot</span>
+      </div>
+      <div id="transcript" class="transcript" aria-live="polite">
+        <div class="empty-state">
+          <div class="empty-icon">⌁</div>
+          <p>Le texte du cours apparaîtra ici.</p>
+          <span>Lance l'écoute lorsque ton cours est ouvert dans cet onglet.</span>
+        </div>
+      </div>
+      <div class="transcript-actions">
+        <button id="copyBtn" class="text-button" disabled>Copier pour Google Docs</button>
+        <button id="downloadBtn" class="text-button" disabled>Exporter .txt</button>
+        <button id="clearBtn" class="text-button">Effacer</button>
+      </div>
+    </section>
+
+    <section class="assistant-card">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">COMPRENDRE LE COURS</p>
+          <h2>Assistant pédagogique</h2>
+        </div>
+        <span class="ai-badge">OLLAMA</span>
+      </div>
+      <p class="helper">Pose une question sur le dernier passage ou demande une explication, sans interrompre le cours.</p>
+      <div class="assistant-actions">
+        <button id="explainBtn" class="action-button" disabled>
+          <span class="action-icon">?</span>
+          <span><strong>Je n'ai pas compris</strong><small>Reformuler et donner un exemple</small></span>
+        </button>
+        <button id="questionBtn" class="action-button" disabled>
+          <span class="action-icon">✧</span>
+          <span><strong>Proposer une question</strong><small>Trouver quoi demander au professeur</small></span>
+        </button>
+      </div>
+      <div id="assistantResult" class="assistant-result hidden" aria-live="polite"></div>
+      <p id="assistantStatus" class="assistant-status">Nécessite Ollama et un modèle local téléchargé.</p>
+    </section>
+
+    <footer>
+      <span>Whisper local · faster-whisper</span>
+      <span>Audio non envoyé au cloud</span>
+    </footer>
+  </main>
+  <script src="sidepanel.js"></script>
+</body>
+</html>
