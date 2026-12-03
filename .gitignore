@@ -7,3 +7,6 @@ __pycache__/
 .DS_Store
 *.wav
 *.mp3
+
+# Local benchmark reports can contain machine/audio metadata.
+benchmark-results/*.json
