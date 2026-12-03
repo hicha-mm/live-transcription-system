@@ -34,6 +34,13 @@ def main() -> int:
     parser.add_argument("--compute-type", default="int8")
     parser.add_argument("--cpu-threads", type=int, default=0)
     parser.add_argument("--vad", action="store_true")
+    parser.add_argument("--stream-audio", help="16 kHz mono PCM WAV for the WhisperLive real-time test.")
+    parser.add_argument("--stream-host", default="127.0.0.1")
+    parser.add_argument("--stream-port", type=int, default=9090)
+    parser.add_argument("--stream-model", default="small")
+    parser.add_argument("--stream-chunk-ms", type=int, default=100)
+    parser.add_argument("--stream-reference", help="Reference transcript for the WhisperLive stream test.")
+    parser.add_argument("--stream-no-vad", action="store_true")
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     parser.add_argument("--ollama-models", help="Comma-separated installed Ollama models to benchmark.")
     parser.add_argument("--ollama-runs", type=int, default=2)
@@ -43,6 +50,8 @@ def main() -> int:
 
     if args.reference and not args.audio:
         parser.error("--reference requires --audio")
+    if args.stream_reference and not args.stream_audio:
+        parser.error("--stream-reference requires --stream-audio")
     if args.asr_runs < 1 or args.ollama_runs < 1:
         parser.error("run counts must be at least 1")
 
@@ -96,6 +105,38 @@ def main() -> int:
             "label": "faster-whisper ASR benchmark",
             "status": "skipped",
             "reason": "Pass --audio to run the ASR benchmark.",
+        })
+
+    if args.stream_audio:
+        command = [
+            sys.executable,
+            str(script_dir / "benchmark_whisperlive_stream.py"),
+            "--audio",
+            str(Path(args.stream_audio).expanduser().resolve()),
+            "--host",
+            args.stream_host,
+            "--port",
+            str(args.stream_port),
+            "--model",
+            args.stream_model,
+            "--chunk-ms",
+            str(args.stream_chunk_ms),
+            "--output",
+            str(output_dir / "whisperlive-stream.json"),
+        ]
+        if args.stream_reference:
+            command.extend([
+                "--reference",
+                str(Path(args.stream_reference).expanduser().resolve()),
+            ])
+        if args.stream_no_vad:
+            command.append("--no-vad")
+        results.append(run_step(command, "WhisperLive real-time streaming benchmark"))
+    else:
+        results.append({
+            "label": "WhisperLive real-time streaming benchmark",
+            "status": "skipped",
+            "reason": "Pass --stream-audio and start WhisperLive to measure live streaming latency.",
         })
 
     if args.ollama_models:

@@ -336,6 +336,10 @@ def run_parent(args: argparse.Namespace) -> int:
                     if item.get("time_to_first_segment_seconds") is not None
                 ]),
                 "mean_transcription_seconds": mean([item["transcription_seconds"] for item in successful]),
+                "mean_average_cpu_core_equivalents": mean([
+                    item["average_cpu_core_equivalents"] for item in successful
+                    if item.get("average_cpu_core_equivalents") is not None
+                ]),
                 "mean_real_time_factor": mean([
                     item["real_time_factor"] for item in successful
                     if item.get("real_time_factor") is not None

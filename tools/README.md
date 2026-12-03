@@ -6,7 +6,7 @@ collect a hardware profile and comparable local measurements.
 
 ## 1. Install tool dependencies
 
-From the repository root:
+Python 3.10+ is required. From the repository root:
 
 ```bash
 python3 -m venv .venv-tools
@@ -68,14 +68,58 @@ include the initial model download in its load time.
 RTF = transcription wall time / audio duration. Below 1.0 means the model
 processed that file faster than its playback duration. This is an offline
 faster-whisper baseline; it does **not** measure WhisperLive partial streaming
-latency. A separate end-to-end streaming benchmark is required after the ASR
-gateway protocol is fixed.
+latency. Use the dedicated WhisperLive streaming test below for input-to-partial
+and segment commit delay.
 
 Accuracy metrics are comparable only when the reference transcript is carefully
 aligned with the test audio and normalized consistently. The report does not
 include the recognized text unless `--include-transcript` is set.
 
-## 4. Discover and benchmark Ollama models
+## 4. Benchmark WhisperLive streaming
+
+Start the official CPU-only WhisperLive image on the MiniPC. Keep the
+model cache in a persistent Docker volume.
+
+For a client on the same host, publish only on localhost:
+
+```bash
+docker volume create whisperlive-cache
+docker run --rm --name whisperlive \
+  -p 127.0.0.1:9090:9090 \
+  -v whisperlive-cache:/root/.cache/whisper-live \
+  ghcr.io/collabora/whisperlive-cpu:latest \
+  --port 9090 --backend faster_whisper \
+  --max_clients 1 --max_connection_time 3600 --omp_num_threads 2 \
+  --cache_path /root/.cache/whisper-live
+```
+
+For a client on another device, bind the published port to the MiniPC's Tailscale
+IPv4 address instead of localhost, for example `-p 100.x.y.z:9090:9090`. Use the
+same tailnet address with `--stream-host`. Do not expose port 9090 to the public
+Internet; restrict host firewall access to your tailnet. The `:latest` image is
+used here only for this initial benchmark; a deployed service should pin a
+specific image version or digest.
+
+Install the Python client-side benchmark dependencies from `tools/requirements.txt`.
+Prepare a WAV file in mono, 16 kHz, signed 16-bit PCM, then run this on a client
+machine. The script sends 100 ms chunks at real playback cadence:
+
+```bash
+python tools/benchmark_whisperlive_stream.py \
+  --host 100.x.y.z --port 9090 \
+  --audio /path/to/sample-fr-16k-mono.wav \
+  --model small --language fr \
+  --reference /path/to/reference.txt \
+  --output benchmark-results/whisperlive-small.json
+```
+
+Restart the WhisperLive server between model sizes when comparing cold model
+loads. This test records server-ready time, time to first partial, time to first
+committed segment, estimated commit lag, stream duration and optional WER/CER.
+The client is remote-capable; when it runs on another device, the reported
+latencies include that network path. Use the MiniPC LAN or Tailscale address.
+
+## 5. Discover and benchmark Ollama models
 
 List installed models:
 
@@ -94,14 +138,13 @@ python tools/benchmark_ollama.py \
 
 The fixed French prompt tests extraction into structured JSON-like content.
 The script measures time to first generated token, total duration, generated
-tokens/second, Ollama-reported load/generation timings and (when psutil can see the Ollama process) sampled Ollama RSS. The response is
-retained in the report for manual quality review.
+tokens/second, Ollama-reported load/generation timings and (when psutil can see the Ollama process) sampled Ollama RSS and CPU percentage. The response is retained in the report for manual quality review. CPU percentage may exceed 100% because it is summed across Ollama processes/cores; metrics may be unavailable when Ollama is isolated in a PID namespace.
 
 Run models sequentially. On a 20 GB host, do not benchmark multiple large models
 in parallel: it can force swapping and distort all results. Choose models based
 on the detected available memory and the ASR workload that must remain active.
 
-## 5. One-command benchmark run
+## 6. One-command benchmark run
 
 Run the profiler and selected benchmarks sequentially:
 
@@ -111,6 +154,8 @@ python tools/run_benchmarks.py \
   --reference /path/to/reference.txt \
   --asr-models tiny,base,small \
   --asr-runs 3 \
+  --stream-audio /path/to/sample-fr-16k-mono.wav \
+  --stream-host 100.x.y.z --stream-model small \
   --ollama-models qwen2.5:3b \
   --ollama-runs 3
 ```
@@ -119,7 +164,7 @@ All reports are grouped in a timestamped directory under `benchmark-results/`.
 Pass `--audio` only when you are ready to benchmark actual speech. Pass exact
 model names from `ollama list` for the LLM phase.
 
-## 6. Benchmark protocol
+## 7. Benchmark protocol
 
 For comparable results:
 
@@ -136,7 +181,7 @@ For comparable results:
 8. Keep reports together with hardware profile, software versions and source
    audio checksum.
 
-## 7. Interpretation
+## 8. Interpretation
 
 - **ASR RTF** measures offline processing speed, not live partial latency.
 - **Time to first segment** is measured after transcription begins; it is not the
@@ -147,9 +192,15 @@ For comparable results:
 - The final selection must be tested under concurrent ASR + LLM load on the
   MiniPC, because the live ASR process needs predictable CPU availability.
 
-## Next benchmark tool
+## Next benchmark improvements
 
-After the ASR gateway is integrated with WhisperLive, add a streaming benchmark
-that sends timestamped PCM/Opus chunks at real playback cadence and measures:
-input-to-first-partial, partial-to-committed delay, gaps, reconnect recovery,
-CPU and RAM while Ollama is also running.
+- Measure CPU/RAM on the WhisperLive server process or container during the
+  streaming test (the current stream test records client-visible latency).
+- Repeat the streaming test over local LAN and Tailscale, then inject latency,
+  jitter and temporary disconnects to validate recovery.
+- Run ASR + Ollama concurrently and record whether the live transcription falls
+  behind when the LLM is generating.
+- Add a small, consented French test corpus with reference transcripts covering
+  accents, proper names, numbers and domain vocabulary.
+- Add a recommendation report that selects a model only after balancing WER/CER,
+  streaming latency, CPU, peak RAM and concurrent workload.

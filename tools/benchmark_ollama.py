@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -31,24 +30,26 @@ def list_models(client: httpx.Client, base_url: str) -> list[str]:
     return [item["name"] for item in payload.get("models", []) if item.get("name")]
 
 
-def ollama_rss_bytes() -> int | None:
+def ollama_process_metrics() -> tuple[int | None, float | None]:
     try:
         import psutil
     except ImportError:
-        return None
+        return None, None
 
-    total = 0
+    total_rss = 0
+    total_cpu_percent = 0.0
     found = False
     for process in psutil.process_iter(["name", "cmdline"]):
         try:
             name = process.info.get("name") or ""
             command = " ".join(process.info.get("cmdline") or [])
             if "ollama" in name.lower() or "ollama" in command.lower():
-                total += process.memory_info().rss
+                total_rss += process.memory_info().rss
+                total_cpu_percent += process.cpu_percent(interval=None)
                 found = True
         except (psutil.Error, OSError):
             continue
-    return total if found else None
+    return (total_rss, total_cpu_percent) if found else (None, None)
 
 
 def benchmark_one(
@@ -63,52 +64,59 @@ def benchmark_one(
     first_token_at: float | None = None
     response_text = ""
     last_payload: dict[str, Any] = {}
-    rss_before = ollama_rss_bytes()
+    rss_before, _cpu_before = ollama_process_metrics()
     rss_peak = rss_before
+    cpu_percent_peak: float | None = None
     try:
         import psutil
         stop_monitor = threading.Event()
-        def sample_rss() -> None:
-            nonlocal rss_peak
+        def sample_process_metrics() -> None:
+            nonlocal rss_peak, cpu_percent_peak
             while not stop_monitor.wait(0.05):
-                current = ollama_rss_bytes()
-                if current is not None:
-                    rss_peak = max(rss_peak or 0, current)
-        monitor = threading.Thread(target=sample_rss, daemon=True)
+                current_rss, current_cpu = ollama_process_metrics()
+                if current_rss is not None:
+                    rss_peak = max(rss_peak or 0, current_rss)
+                if current_cpu is not None:
+                    cpu_percent_peak = max(cpu_percent_peak or 0.0, current_cpu)
+        monitor = threading.Thread(target=sample_process_metrics, daemon=True)
         monitor.start()
     except ImportError:
         stop_monitor = None
         monitor = None
 
-    with client.stream(
-        "POST",
-        f"{base_url.rstrip('/')}/api/generate",
-        json={
-            "model": model,
-            "prompt": prompt,
-            "stream": True,
-            "keep_alive": keep_alive,
-            "options": {"temperature": 0.0},
-        },
-    ) as response:
-        response.raise_for_status()
-        for line in response.iter_lines():
-            if not line:
-                continue
-            payload = json.loads(line)
-            token = payload.get("response", "")
-            if token and first_token_at is None:
-                first_token_at = time.perf_counter()
-            response_text += token
-            last_payload = payload
+    try:
+        with client.stream(
+            "POST",
+            f"{base_url.rstrip('/')}/api/generate",
+            json={
+                "model": model,
+                "prompt": prompt,
+                "stream": True,
+                "keep_alive": keep_alive,
+                "options": {"temperature": 0.0},
+            },
+        ) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if not line:
+                    continue
+                payload = json.loads(line)
+                token = payload.get("response", "")
+                if token and first_token_at is None:
+                    first_token_at = time.perf_counter()
+                response_text += token
+                last_payload = payload
+    finally:
+        if monitor is not None:
+            stop_monitor.set()
+            monitor.join(timeout=1)
 
     total_seconds = time.perf_counter() - started
-    if monitor is not None:
-        stop_monitor.set()
-        monitor.join(timeout=1)
-    rss_after = ollama_rss_bytes()
+    rss_after, cpu_after = ollama_process_metrics()
     if rss_after is not None:
         rss_peak = max(rss_peak or 0, rss_after)
+    if cpu_after is not None:
+        cpu_percent_peak = max(cpu_percent_peak or 0.0, cpu_after)
     eval_count = last_payload.get("eval_count")
     eval_duration_ns = last_payload.get("eval_duration")
     tokens_per_second = None
@@ -141,6 +149,7 @@ def benchmark_one(
             if rss_peak is not None and rss_before is not None else None
         ),
         "ollama_process_rss_after_bytes": rss_after,
+        "ollama_cpu_percent_peak": cpu_percent_peak,
         "response": response_text,
     }
 
@@ -231,6 +240,13 @@ def main() -> int:
                             if row.get("ollama_process_rss_peak_bytes") is not None)
                         / len([row for row in rows if row.get("ollama_process_rss_peak_bytes") is not None])
                         if any(row.get("ollama_process_rss_peak_bytes") is not None for row in rows)
+                        else None
+                    ),
+                    "mean_ollama_cpu_percent_peak": (
+                        sum(row["ollama_cpu_percent_peak"] for row in rows
+                            if row.get("ollama_cpu_percent_peak") is not None)
+                        / len([row for row in rows if row.get("ollama_cpu_percent_peak") is not None])
+                        if any(row.get("ollama_cpu_percent_peak") is not None for row in rows)
                         else None
                     ),
                 })
