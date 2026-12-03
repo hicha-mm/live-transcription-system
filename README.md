@@ -34,6 +34,60 @@ Le traitement de la transcription et du LLM reste local. L'extension permet auss
 - Copie de la transcription pour Google Docs et export `.txt`.
 - Traitement local ; aucun enregistrement audio n'est écrit sur disque.
 
+## Lancement recommandé avec Docker (CPU, Linux)
+
+Cette méthode n'exige ni Python ni Ollama installés sur Ubuntu. Le backend et Ollama tournent dans deux conteneurs séparés. Aucun accès GPU n'est demandé.
+
+Depuis la racine du dépôt :
+
+```bash
+cp .env.docker.example .env
+docker compose config
+docker compose up -d --build
+```
+
+Télécharge ensuite le modèle LLM dans le volume persistant d'Ollama :
+
+```bash
+docker compose exec ollama ollama pull qwen2.5:3b
+docker compose exec ollama ollama list
+```
+
+Vérifie le backend :
+
+```bash
+curl -fsS http://127.0.0.1:8000/health
+docker compose ps
+```
+
+L'API du backend est publiée uniquement sur `127.0.0.1:8000`, pour rester accessible depuis l'extension Chrome locale sans être exposée au réseau. Le port Ollama 11434 n'est pas publié sur l'hôte : le backend le contacte via le réseau privé Docker.
+
+L'extension Chrome reste à charger depuis le dossier `extension/` avec `chrome://extensions`, comme décrit plus bas.
+
+### Changer le modèle Whisper
+
+Édite `.env` à la racine du dépôt :
+
+- `WHISPER_MODEL=tiny` pour le test léger ;
+- `WHISPER_MODEL=base` pour la configuration de départ ;
+- `WHISPER_MODEL=small` pour le test plus exigeant.
+
+Puis recrée uniquement le backend :
+
+```bash
+docker compose up -d --build --force-recreate backend
+```
+
+Les modèles Whisper sont conservés dans le volume `whisper_cache` et les modèles Ollama dans `ollama_data`. Pour arrêter les conteneurs sans supprimer les modèles :
+
+```bash
+docker compose down
+```
+
+**Attention :** `docker compose down -v` supprime aussi les volumes et donc les modèles téléchargés.
+
+Les sections suivantes décrivent le lancement manuel hors Docker, utile pour le développement. Ne lance pas simultanément ce backend manuel et le backend Docker sur le même port 8000.
+
 ## Prérequis
 
 - Python 3.10 ou supérieur.
