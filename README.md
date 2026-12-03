@@ -11,7 +11,7 @@ Onglet Chrome (cours / vidéo / visioconférence)
         |
         | chrome.tabCapture
         v
-Extension Chrome MV3 (side panel + offscreen document)
+Extension Chrome MV3 (panneau latéral)
         |
         | WebSocket, PCM mono 16 kHz
         v
@@ -26,7 +26,7 @@ Le traitement de la transcription et du LLM reste local. L'extension permet auss
 
 ## Fonctionnalités du POC
 
-- Capture de l'audio de l'onglet Chrome actif, démarrée explicitement par l'utilisateur.
+- Capture de l'audio de l'onglet Chrome actif depuis le panneau latéral, démarrée explicitement par l'utilisateur.
 - Transcription française progressive par fenêtres audio avec faster-whisper.
 - Affichage de fragments provisoires puis de segments finalisés après une courte pause.
 - Bouton « Je n'ai pas compris » : reformulation, explication et exemple.

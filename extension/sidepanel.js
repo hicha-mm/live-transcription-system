@@ -20,6 +20,37 @@ const elements = {
 let finalSegments = [];
 let partialText = "";
 let captureRunning = false;
+let mediaStream = null;
+let audioContext = null;
+let sourceNode = null;
+let processorNode = null;
+let silentGain = null;
+let socket = null;
+let intentionalStop = false;
+
+function downsample(input, inputRate, outputRate = 16000) {
+  if (inputRate === outputRate) return input;
+  const ratio = inputRate / outputRate;
+  const outputLength = Math.floor(input.length / ratio);
+  const output = new Float32Array(outputLength);
+  for (let i = 0; i < outputLength; i += 1) {
+    const start = Math.floor(i * ratio);
+    const end = Math.max(start + 1, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = start; j < Math.min(end, input.length); j += 1) sum += input[j];
+    output[i] = sum / Math.max(1, Math.min(end, input.length) - start);
+  }
+  return output;
+}
+
+function floatToPcm16(samples) {
+  const pcm = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i += 1) {
+    const value = Math.max(-1, Math.min(1, samples[i]));
+    pcm[i] = value < 0 ? value * 0x8000 : value * 0x7fff;
+  }
+  return pcm;
+}
 
 function fullTranscript() {
   return [...finalSegments, partialText].filter(Boolean).join("\n").trim();
@@ -76,37 +107,114 @@ async function ensureBackend() {
   return response.json();
 }
 
+async function releaseCapture(closeSocket = true) {
+  if (socket) {
+    const oldSocket = socket;
+    socket = null;
+    if (closeSocket) {
+      try { oldSocket.close(); } catch {}
+    }
+  }
+  if (processorNode) {
+    processorNode.onaudioprocess = null;
+    try { processorNode.disconnect(); } catch {}
+    processorNode = null;
+  }
+  if (sourceNode) {
+    try { sourceNode.disconnect(); } catch {}
+    sourceNode = null;
+  }
+  if (silentGain) {
+    try { silentGain.disconnect(); } catch {}
+    silentGain = null;
+  }
+  if (mediaStream) {
+    mediaStream.getTracks().forEach((track) => track.stop());
+    mediaStream = null;
+  }
+  if (audioContext) {
+    try { await audioContext.close(); } catch {}
+    audioContext = null;
+  }
+}
+
 async function startCapture() {
   elements.start.disabled = true;
+  intentionalStop = false;
   setStatus("Vérification du serveur local…");
   try {
     await ensureBackend();
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) throw new Error("Impossible de trouver l'onglet actif.");
 
+    // getMediaStreamId is called and consumed in this extension page, avoiding
+    // cross-renderer stream-ID restrictions with an offscreen document.
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
-    const offscreenUrl = chrome.runtime.getURL("offscreen.html");
-    const contexts = await chrome.runtime.getContexts({
-      contextTypes: ["OFFSCREEN_DOCUMENT"],
-      documentUrls: [offscreenUrl]
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        mandatory: {
+          chromeMediaSource: "tab",
+          chromeMediaSourceId: streamId
+        }
+      },
+      video: false
     });
-    if (!contexts.length) {
-      await chrome.offscreen.createDocument({
-        url: "offscreen.html",
-        reasons: ["USER_MEDIA"],
-        justification: "Capturer l'audio de l'onglet courant et le transmettre au moteur Whisper local."
-      });
-    }
 
-    await chrome.runtime.sendMessage({
-      target: "offscreen",
-      type: "START_CAPTURE",
-      streamId,
-      wsUrl: WS_URL
-    });
+    audioContext = new AudioContext();
+    await audioContext.resume();
+    sourceNode = audioContext.createMediaStreamSource(mediaStream);
+    processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+    silentGain = audioContext.createGain();
+    silentGain.gain.value = 0;
+
+    processorNode.onaudioprocess = (event) => {
+      if (!socket || socket.readyState !== WebSocket.OPEN || !audioContext) return;
+      const inputBuffer = event.inputBuffer;
+      const left = inputBuffer.getChannelData(0);
+      let mono = left;
+      if (inputBuffer.numberOfChannels > 1) {
+        const right = inputBuffer.getChannelData(1);
+        mono = new Float32Array(left.length);
+        for (let i = 0; i < left.length; i += 1) mono[i] = (left[i] + right[i]) / 2;
+      }
+      const samples16k = downsample(mono, audioContext.sampleRate, 16000);
+      if (samples16k.length) socket.send(floatToPcm16(samples16k).buffer);
+    };
+
+    sourceNode.connect(processorNode);
+    processorNode.connect(silentGain);
+    silentGain.connect(audioContext.destination);
+    // Keep the tab audible while its captured audio is also sent to Whisper.
+    sourceNode.connect(audioContext.destination);
+
+    socket = new WebSocket(WS_URL);
+    socket.binaryType = "arraybuffer";
+    socket.onopen = () => {
+      setCaptureState(true);
+      setStatus("Audio connecté au moteur local.", "ready");
+    };
+    socket.onmessage = (message) => {
+      try {
+        handleCaptureEvent(JSON.parse(message.data));
+      } catch {
+        setStatus("Réponse du serveur local illisible.", "error");
+      }
+    };
+    socket.onerror = () => {
+      setStatus("Connexion au serveur local impossible.", "error");
+    };
+    socket.onclose = () => {
+      if (!intentionalStop) {
+        setCaptureState(false);
+        setStatus("Connexion au serveur local fermée.", "error");
+        void releaseCapture(false);
+      }
+    };
+
     setCaptureState(true);
-    setStatus("Capture demandée. Chargement de Whisper…");
+    setStatus("Capture demandée. Initialisation de Whisper…");
   } catch (error) {
+    await releaseCapture(true);
     setCaptureState(false);
     setStatus(error?.message || "Impossible de démarrer la capture.", "error");
     elements.start.disabled = false;
@@ -114,11 +222,31 @@ async function startCapture() {
 }
 
 async function stopCapture() {
-  try {
-    await chrome.runtime.sendMessage({ target: "offscreen", type: "STOP_CAPTURE" });
-  } catch {
-    // Offscreen document may already be closed.
+  intentionalStop = true;
+  const activeSocket = socket;
+  if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
+    setStatus("Finalisation de la dernière phrase…");
+    await new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        activeSocket.removeEventListener("message", onMessage);
+        resolve();
+      };
+      const onMessage = (event) => {
+        try {
+          if (JSON.parse(event.data).type === "stopped") finish();
+        } catch {}
+      };
+      const timeoutId = setTimeout(finish, 2500);
+      activeSocket.addEventListener("message", onMessage);
+      activeSocket.addEventListener("close", finish, { once: true });
+      activeSocket.send("STOP");
+    });
   }
+  await releaseCapture(true);
   setCaptureState(false);
   setStatus("Capture arrêtée.", "ready");
 }
@@ -145,10 +273,6 @@ function handleCaptureEvent(event) {
     setStatus(event.message || "Une erreur est survenue.", "error");
   }
 }
-
-chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type === "CAPTURE_EVENT") handleCaptureEvent(message.event);
-});
 
 async function askAssistant(action) {
   const transcript = fullTranscript();

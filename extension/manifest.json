@@ -6,7 +6,8 @@
   "minimum_chrome_version": "116",
   "permissions": [
     "tabCapture",
-    "offscreen",
+    "activeTab",
+    "clipboardWrite",
     "sidePanel"
   ],
   "host_permissions": [
